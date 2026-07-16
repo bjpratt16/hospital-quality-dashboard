@@ -1,7 +1,7 @@
 import pandas as pd
 from pathlib import Path
 
-DATA_PATH = Path("data/processed/mn_hospitals_clean.csv")
+DATA_PATH = Path("data/processed/hospitals_clean.csv")
 OUTPUT_PATH = Path("output/summary.md")
 
 def main():
@@ -9,9 +9,9 @@ def main():
 
     lines = []
 
-    lines.append("# Minnesota Hospital Quality Summary\n")
+    lines.append("# Hospital Quality Summary\n")
 
-    lines.append(f"Total Minnesota hospitals in dataset: **{len(df)}**\n")
+    lines.append(f"Total hospitals in dataset: **{len(df)}**\n")
 
     if "Hospital overall rating" in df.columns:
         rated = df.dropna(subset=["Hospital overall rating"])

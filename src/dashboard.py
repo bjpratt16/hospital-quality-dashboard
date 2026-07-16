@@ -2,9 +2,11 @@ import pandas as pd
 import streamlit as st
 from pathlib import Path
 
-DATA_PATH = Path("data/processed/mn_hospitals_clean.csv")
+DATA_PATH = Path("data/processed/hospitals_clean.csv")
 
 RATING_COL = "Hospital overall rating"
+DEFAULT_STATE = "MN"
+PATIENT_RESULTS_LIMIT = 50
 
 OWNERSHIP_LABELS = {
     "Voluntary non-profit - Private": "Nonprofit",
@@ -39,6 +41,10 @@ def rating_stars(rating):
 
 def friendly_ownership(ownership):
     return OWNERSHIP_LABELS.get(ownership, ownership)
+
+
+def truncate_for_display(df, limit=PATIENT_RESULTS_LIMIT):
+    return df.head(limit), len(df) > limit
 
 
 def filter_by_rating(df, low, high, include_unrated):
@@ -93,17 +99,26 @@ def render_healthcare_worker_view(df):
 
     include_unrated = st.sidebar.checkbox("Include hospitals with no rating yet", value=True)
     pool = df if include_unrated else df[df[RATING_COL].notna()]
+    pool = pool.sort_values(["Facility Name", "City/Town"])
 
-    names = sorted(pool["Facility Name"].unique())
-    selected = st.multiselect("Select 2-3 hospitals to compare", names, max_selections=3)
+    labels = {
+        row["Facility ID"]: f"{row['Facility Name']} ({row['City/Town']})"
+        for _, row in pool.iterrows()
+    }
+    selected = st.multiselect(
+        "Select 2-3 hospitals to compare",
+        list(labels.keys()),
+        format_func=lambda facility_id: labels[facility_id],
+        max_selections=3,
+    )
 
     if len(selected) < 2:
         st.info("Select at least 2 hospitals to compare.")
         return
 
     columns = st.columns(len(selected))
-    for col, name in zip(columns, selected):
-        row = pool[pool["Facility Name"] == name].iloc[0]
+    for col, facility_id in zip(columns, selected):
+        row = pool[pool["Facility ID"] == facility_id].iloc[0]
         with col:
             st.subheader(row["Facility Name"])
             st.write(f"**City/Town:** {row['City/Town']}")
@@ -133,24 +148,34 @@ def render_patient_view(df):
 
     st.caption(f"{len(results)} hospitals found.")
 
-    for _, row in results.iterrows():
+    display_results, truncated = truncate_for_display(results)
+    if truncated:
+        st.info(
+            f"Showing the first {PATIENT_RESULTS_LIMIT} results. "
+            "Refine your search to narrow this down."
+        )
+
+    for _, row in display_results.iterrows():
         with st.container(border=True):
             st.subheader(row["Facility Name"])
             st.write(rating_stars(row[RATING_COL]))
 
             if row["Emergency Services"] == "Yes":
                 st.success("Has ER")
-            else:
+            elif row["Emergency Services"] == "No":
                 st.warning("No ER")
+            else:
+                st.info("ER status unknown")
 
-            st.write(f"{row['Address']}, {row['City/Town']}, MN {row['ZIP Code']}")
-            st.write(row["Telephone Number"])
+            st.write(f"{row['Address']}, {row['City/Town']}, {row['State']} {row['ZIP Code']}")
+            if pd.notna(row["Telephone Number"]):
+                st.write(row["Telephone Number"])
             st.write(f"Ownership: {friendly_ownership(row['Hospital Ownership'])}")
 
 
 def main():
-    st.set_page_config(page_title="MN Hospital Quality", layout="wide")
-    st.title("Minnesota Hospital Quality Dashboard")
+    st.set_page_config(page_title="Hospital Quality", layout="wide")
+    st.title("Hospital Quality Dashboard")
 
     df = load_data()
 
@@ -159,6 +184,14 @@ def main():
         ["Researcher", "Healthcare Worker", "Patient"],
         index=2,
     )
+
+    states = sorted(df["State"].dropna().unique())
+    state_options = ["All States"] + states
+    default_index = state_options.index(DEFAULT_STATE) if DEFAULT_STATE in states else 0
+    selected_state = st.sidebar.selectbox("State", state_options, index=default_index)
+
+    if selected_state != "All States":
+        df = df[df["State"] == selected_state]
 
     if role == "Researcher":
         render_researcher_view(df)

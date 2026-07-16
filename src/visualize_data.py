@@ -2,7 +2,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from pathlib import Path
 
-DATA_PATH = Path("data/processed/mn_hospitals_clean.csv")
+DATA_PATH = Path("data/processed/hospitals_clean.csv")
 OUTPUT_DIR = Path("output")
 
 def save_rating_distribution(df):
@@ -11,7 +11,7 @@ def save_rating_distribution(df):
 
     plt.figure(figsize=(8, 5))
     counts.plot(kind="bar")
-    plt.title("Minnesota Hospital Overall Rating Distribution")
+    plt.title("Hospital Overall Rating Distribution")
     plt.xlabel("Overall Rating")
     plt.ylabel("Number of Hospitals")
     plt.tight_layout()
@@ -23,7 +23,7 @@ def save_ownership_breakdown(df):
 
     plt.figure(figsize=(10, 6))
     counts.sort_values().plot(kind="barh")
-    plt.title("Minnesota Hospitals by Ownership Type")
+    plt.title("Hospitals by Ownership Type")
     plt.xlabel("Number of Hospitals")
     plt.ylabel("Ownership Type")
     plt.tight_layout()
@@ -42,7 +42,7 @@ def save_top_rated_hospitals(df):
 
     plt.figure(figsize=(10, 7))
     plt.barh(labels, top["Hospital overall rating"])
-    plt.title("Top Rated Minnesota Hospitals")
+    plt.title("Top Rated Hospitals")
     plt.xlabel("Overall Rating")
     plt.ylabel("Hospital")
     plt.gca().invert_yaxis()

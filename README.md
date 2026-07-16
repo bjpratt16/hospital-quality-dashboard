@@ -20,18 +20,17 @@ The dataset includes hospital names, locations, ownership types, emergency servi
 
 1. Download CMS hospital data.
 2. Store the raw file in `data/raw`.
-3. Filter the dataset to Minnesota hospitals.
-4. Clean and standardize selected columns.
-5. Save the cleaned data to `data/processed`.
-6. Generate summary analysis.
-7. Create visualizations.
+3. Clean and standardize selected columns across all states.
+4. Save the cleaned data to `data/processed`.
+5. Generate summary analysis.
+6. Create visualizations.
 
 ## Files
 
 - `src/clean_data.py` cleans the raw CMS dataset.
 - `src/analyze_data.py` creates a written summary.
 - `src/visualize_data.py` creates charts.
-- `data/processed/mn_hospitals_clean.csv` is the cleaned Minnesota dataset.
+- `data/processed/hospitals_clean.csv` is the cleaned national dataset.
 - `output/summary.md` contains summary findings.
 - `output/*.png` contains visualizations.
 

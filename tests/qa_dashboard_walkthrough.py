@@ -1,11 +1,16 @@
 import os
+import sys
 from pathlib import Path
 
+import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD_PATH = PROJECT_ROOT / "src" / "dashboard.py"
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "qa_edge_cases"
+
+sys.path.insert(0, str(PROJECT_ROOT / "src"))
+import dashboard  # noqa: E402
 
 
 def section(title):
@@ -34,6 +39,34 @@ def main():
     at.run()
     assert_no_exceptions(at, "initial load")
     check("Default role is Patient", at.sidebar.selectbox[0].value == "Patient")
+    check("Default state is MN", at.sidebar.selectbox[1].value == "MN")
+
+    # ---------------- State filter ----------------
+    section("STATE FILTER (national dataset)")
+    subheaders = [s.value for s in at.subheader]
+    check(
+        "Default MN state filter excludes the WI hospital from the Patient view",
+        "CROSS BORDER HOSPITAL" not in subheaders,
+    )
+
+    at.sidebar.selectbox[1].set_value("All States").run()
+    assert_no_exceptions(at, "switch state filter to All States")
+    subheaders = [s.value for s in at.subheader]
+    check(
+        "'All States' includes the WI hospital",
+        "CROSS BORDER HOSPITAL" in subheaders,
+    )
+
+    at.sidebar.selectbox[1].set_value("WI").run()
+    assert_no_exceptions(at, "switch state filter to WI")
+    subheaders = [s.value for s in at.subheader]
+    check(
+        "Filtering to WI shows only the WI hospital",
+        subheaders == ["CROSS BORDER HOSPITAL"],
+    )
+
+    at.sidebar.selectbox[1].set_value("MN").run()
+    assert_no_exceptions(at, "reset state filter to MN")
 
     # ---------------- Researcher ----------------
     section("RESEARCHER VIEW")
@@ -102,25 +135,38 @@ def main():
     at.sidebar.selectbox[0].set_value("Healthcare Worker").run()
     assert_no_exceptions(at, "switch to Healthcare Worker")
 
-    names = at.multiselect[0].options
-    lakeview_count_in_options = names.count("LAKEVIEW REGIONAL HOSPITAL")
+    # Facility IDs from tests/fixtures/qa_edge_cases/data/processed/hospitals_clean.csv
+    LAKEVIEW_DULUTH_ID = 900002
+    PRAIRIE_CREEK_ID = 900003
+    SOLO_COUNTY_ID = 900004
+    VETERANS_MEMORIAL_ID = 900007
+    SUNSET_FOR_PROFIT_ID = 900008
+
+    options = at.multiselect[0].options
+    lakeview_label_count = sum(1 for label in options if label.startswith("LAKEVIEW REGIONAL HOSPITAL"))
     check(
-        "BUG CHECK: 3 duplicate-named hospitals collapse into 1 dropdown entry",
-        lakeview_count_in_options == 1,
+        "FIX CHECK: 3 duplicate-named hospitals each get their own dropdown entry (disambiguated by city)",
+        lakeview_label_count == 3,
+    )
+    check(
+        "Duplicate-named entries are disambiguated by city in the dropdown label",
+        "LAKEVIEW REGIONAL HOSPITAL (DULUTH)" in options
+        and "LAKEVIEW REGIONAL HOSPITAL (ROBBINSDALE)" in options
+        and "LAKEVIEW REGIONAL HOSPITAL (ST. CLOUD)" in options,
     )
 
-    at.multiselect[0].set_value(["LAKEVIEW REGIONAL HOSPITAL", "SOLO COUNTY HOSPITAL"]).run()
-    assert_no_exceptions(at, "select duplicate-named hospital + solo county hospital")
+    at.multiselect[0].set_value([LAKEVIEW_DULUTH_ID, SOLO_COUNTY_ID]).run()
+    assert_no_exceptions(at, "select duplicate-named hospital (Duluth) + solo county hospital")
     headers = [s.value for s in at.subheader]
     check("Comparison shows 2 columns", len(headers) == 2)
     markdown_text = " ".join(m.value for m in at.markdown)
     check(
-        "BUG CHECK: comparison always resolves 'LAKEVIEW REGIONAL HOSPITAL' to the FIRST "
-        "match (Robbinsdale), even though Duluth/St. Cloud share the name",
-        "ROBBINSDALE" in markdown_text and "DULUTH" not in markdown_text,
+        "FIX CHECK: selecting the Duluth entry resolves to Duluth, not the first "
+        "same-named match (Robbinsdale)",
+        "DULUTH" in markdown_text and "ROBBINSDALE" not in markdown_text,
     )
 
-    at.multiselect[0].set_value(["VETERANS MEMORIAL HOSPITAL", "SUNSET FOR-PROFIT HOSPITAL"]).run()
+    at.multiselect[0].set_value([VETERANS_MEMORIAL_ID, SUNSET_FOR_PROFIT_ID]).run()
     assert_no_exceptions(at, "select VA + proprietary hospitals")
     markdown_text = " ".join(m.value for m in at.markdown)
     check(
@@ -128,7 +174,7 @@ def main():
         "Veterans Health Administration" in markdown_text and "Proprietary" in markdown_text,
     )
 
-    at.multiselect[0].set_value(["PRAIRIE CREEK CLINIC HOSPITAL"]).run()
+    at.multiselect[0].set_value([PRAIRIE_CREEK_ID]).run()
     check("Selecting only 1 hospital shows the 'select at least 2' info message", len(at.info) == 1)
 
     # ---------------- Patient ----------------
@@ -156,20 +202,18 @@ def main():
 
     at.text_input[0].set_value("empty emergency").run()
     assert_no_exceptions(at, "search hospital with missing Emergency Services")
-    has_warning = len(at.warning) == 1
-    has_success = len(at.success) == 0
     check(
-        "BUG CHECK: hospital with MISSING (NaN) Emergency Services is labeled 'No ER' "
-        "(warning badge), indistinguishable from a confirmed 'No ER'",
-        has_warning and has_success,
+        "FIX CHECK: hospital with MISSING (NaN) Emergency Services shows an 'ER status "
+        "unknown' info badge, not a 'No ER' warning",
+        len(at.info) == 1 and len(at.warning) == 0 and len(at.success) == 0,
     )
 
     at.text_input[0].set_value("no phone hospital").run()
     assert_no_exceptions(at, "search hospital with missing phone")
     markdown_text = " ".join(m.value for m in at.markdown)
     check(
-        "BUG CHECK: missing phone number renders as literal 'nan' text on the card",
-        "nan" in markdown_text.lower(),
+        "FIX CHECK: missing phone number is omitted from the card instead of showing literal 'nan'",
+        "nan" not in markdown_text.lower(),
     )
 
     at.text_input[0].set_value("veterans memorial").run()
@@ -185,6 +229,22 @@ def main():
     check(
         "0.0 rating renders as 5 hollow stars (not 'Not yet rated')",
         "☆☆☆☆☆" in markdown_text,
+    )
+
+    # ---------------- Patient result truncation (unit check) ----------------
+    section("PATIENT RESULT TRUNCATION (unit check)")
+    over_limit = pd.DataFrame({"x": range(60)})
+    display, truncated = dashboard.truncate_for_display(over_limit)
+    check(
+        f"{len(over_limit)} rows truncates to {dashboard.PATIENT_RESULTS_LIMIT} with truncated=True",
+        len(display) == dashboard.PATIENT_RESULTS_LIMIT and truncated,
+    )
+
+    under_limit = pd.DataFrame({"x": range(10)})
+    display, truncated = dashboard.truncate_for_display(under_limit)
+    check(
+        "10 rows (under the limit) are returned untruncated",
+        len(display) == 10 and not truncated,
     )
 
     section("DONE")
